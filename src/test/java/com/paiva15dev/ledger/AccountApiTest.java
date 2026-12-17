@@ -81,7 +81,9 @@ class AccountApiTest {
     void externalAccountExistsAndMayGoNegative() {
         Account external = accounts.findById(EXTERNAL_ID).orElseThrow();
 
+        // Não verificamos o saldo: o banco é compartilhado entre as classes de teste,
+        // e os depósitos feitos por outros testes já movimentaram a conta externa.
+        assertThat(external.getOwner()).isEqualTo("EXTERNAL");
         assertThat(external.isAllowNegative()).isTrue();
-        assertThat(external.getBalance()).isZero();
     }
 }
