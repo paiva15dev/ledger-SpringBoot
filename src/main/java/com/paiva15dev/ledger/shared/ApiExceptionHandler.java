@@ -15,4 +15,11 @@ public class ApiExceptionHandler {
         problem.setTitle("Recurso não encontrado");
         return problem;
     }
+
+    @ExceptionHandler(BusinessRuleException.class)
+    ProblemDetail handleBusinessRule(BusinessRuleException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Regra de negócio violada");
+        return problem;
+    }
 }

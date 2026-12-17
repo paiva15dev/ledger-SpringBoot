@@ -37,7 +37,7 @@ public class Account {
     public void apply(long amount) {
         long newBalance = Math.addExact(balance, amount);
         if (!allowNegative && newBalance < 0) {
-            throw new IllegalStateException("Saldo insuficiente");
+            throw new InsufficientFundsException(id);
         }
         balance = newBalance;
     }
