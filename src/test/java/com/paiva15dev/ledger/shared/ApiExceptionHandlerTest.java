@@ -11,6 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Teste unitário: sem Spring Boot e sem banco. O MockMvc "standalone" monta só um controller
@@ -18,7 +19,12 @@ import org.springframework.web.bind.annotation.GetMapping;
  */
 class ApiExceptionHandlerTest {
 
-    /** Simula falhas que não dá para provocar facilmente pela API real. */
+    /**
+     * Simula falhas que não dá para provocar facilmente pela API real.
+     * Precisa de @RestController: sem ele o MockMvc standalone não registra as rotas.
+     * Por ser uma classe aninhada em um teste, o @SpringBootTest dos outros testes não a carrega.
+     */
+    @RestController
     static class FailingController {
 
         @GetMapping("/boom")
