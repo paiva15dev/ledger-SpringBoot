@@ -12,3 +12,10 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  # Não copiar os erros do @RestControllerAdvice para todos os endpoints:
+  # cada controller documenta só as respostas que realmente devolve.
+  override-with-generic-response: false

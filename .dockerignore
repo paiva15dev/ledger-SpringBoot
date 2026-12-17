@@ -1,0 +1,10 @@
+# O que não precisa ir para o contexto do build (deixa o build mais rápido)
+target/
+.git/
+.github/
+.idea/
+.vscode/
+*.iml
+*.md
+Dockerfile
+docker-compose.yml
