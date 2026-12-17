@@ -3,6 +3,7 @@ package com.paiva15dev.ledger.transfer;
 import com.paiva15dev.ledger.account.Account;
 import com.paiva15dev.ledger.account.AccountRepository;
 import com.paiva15dev.ledger.shared.BusinessRuleException;
+import com.paiva15dev.ledger.shared.ConflictException;
 import com.paiva15dev.ledger.shared.ResourceNotFoundException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,16 +33,32 @@ public class TransferService {
     }
 
     /**
-     * Tudo abaixo roda em UMA transação: ou as duas contas são atualizadas e as duas
-     * entries gravadas, ou nada acontece (qualquer RuntimeException faz rollback).
+     * Tudo abaixo roda em UMA transação: ou a chave é reservada, as contas atualizadas e as
+     * entries gravadas, ou nada acontece. Se a transferência falhar (saldo insuficiente, conta
+     * inexistente...), o rollback desfaz também a reserva da chave, e o cliente pode tentar
+     * de novo com a mesma chave.
      */
     @Transactional
-    public Transaction transfer(UUID fromId, UUID toId, long amount) {
+    public TransferResult transfer(String idempotencyKey, UUID fromId, UUID toId, long amount) {
         if (fromId.equals(toId)) {
             throw new BusinessRuleException("Origem e destino devem ser contas diferentes");
         }
 
-        // 1. Trava as duas contas, em ordem fixa de id.
+        // 1. Reserva a chave. inserted == 0 significa que ela já existia.
+        String requestHash = hash(fromId, toId, amount);
+        int inserted = transactions.insertIfAbsent(UUID.randomUUID(), idempotencyKey, requestHash);
+        Transaction transaction = transactions.findByIdempotencyKey(idempotencyKey).orElseThrow();
+
+        if (inserted == 0) {
+            // 2a. Chave repetida: se o corpo for o mesmo, devolve o resultado original.
+            if (!transaction.getRequestHash().equals(requestHash)) {
+                throw new ConflictException(
+                        "Idempotency-Key já foi usada em uma requisição diferente");
+            }
+            return new TransferResult(transaction, true);
+        }
+
+        // 2b. Chave nova: trava as duas contas, sempre em ordem fixa de id.
         Map<UUID, Account> locked = accounts.findAllByIdForUpdate(List.of(fromId, toId)).stream()
                 .collect(Collectors.toMap(Account::getId, Function.identity()));
         Account from = locked.get(fromId);
@@ -53,20 +70,16 @@ public class TransferService {
             throw new ResourceNotFoundException("Conta de destino não encontrada: " + toId);
         }
 
-        // 2. Aplica a regra de saldo (lança InsufficientFundsException se faltar dinheiro).
+        // 3. Aplica a regra de saldo (lança InsufficientFundsException se faltar dinheiro).
         from.apply(-amount);
         to.apply(amount);
 
-        // 3. Registra a operação e as duas entries (débito e crédito).
-        // Por enquanto a chave de idempotência é aleatória; no passo 5 ela vem do header.
-        Transaction transaction = transactions.saveAndFlush(
-                new Transaction(UUID.randomUUID().toString(), hash(fromId, toId, amount)));
+        // 4. Grava o débito e o crédito. No commit, o Hibernate emite os UPDATEs dos saldos.
         entries.saveAll(List.of(
                 new Entry(transaction.getId(), fromId, -amount),
                 new Entry(transaction.getId(), toId, amount)));
 
-        // 4. No commit, o Hibernate detecta que from e to mudaram e emite os UPDATEs.
-        return transaction;
+        return new TransferResult(transaction, false);
     }
 
     private static String hash(UUID from, UUID to, long amount) {

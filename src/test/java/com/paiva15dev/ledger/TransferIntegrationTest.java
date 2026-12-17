@@ -10,8 +10,14 @@ import com.paiva15dev.ledger.account.Account;
 import com.paiva15dev.ledger.account.AccountRepository;
 import com.paiva15dev.ledger.transfer.Entry;
 import com.paiva15dev.ledger.transfer.EntryRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +50,8 @@ class TransferIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
+
+    // ---------- transferência ----------
 
     @Test
     void depositMovesMoneyFromExternalAccountAndWritesTwoEntries() throws Exception {
@@ -90,7 +98,7 @@ class TransferIntegrationTest {
 
         assertThat(balance(ana)).isEqualTo(1_000);
         assertThat(balance(bia)).isZero();
-        assertThat(entries.countByAccountId(bia)).isZero();   // nada foi gravado
+        assertThat(entries.countByAccountId(bia)).isZero();     // nada foi gravado
         assertThat(entries.countByAccountId(ana)).isEqualTo(1); // só o depósito
     }
 
@@ -121,6 +129,107 @@ class TransferIntegrationTest {
         transfer(ana, bia, -50).andExpect(status().isBadRequest());
     }
 
+    // ---------- idempotência ----------
+
+    @Test
+    void repeatedRequestWithSameKeyReturnsOriginalResultAndAppliesOnce() throws Exception {
+        UUID ana = newAccount("Ana");
+        String key = newKey();
+
+        String first = transfer(key, EXTERNAL_ID, ana, 5_000)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String second = transfer(key, EXTERNAL_ID, ana, 5_000)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        String firstId = JsonPath.read(first, "$.transactionId");
+        String secondId = JsonPath.read(second, "$.transactionId");
+        assertThat(secondId).isEqualTo(firstId);
+        assertThat(balance(ana)).isEqualTo(5_000);               // aplicada uma vez só
+        assertThat(entries.countByAccountId(ana)).isEqualTo(1);  // uma única entry
+    }
+
+    @Test
+    void sameKeyWithDifferentBodyReturns409() throws Exception {
+        UUID ana = newAccount("Ana");
+        String key = newKey();
+        transfer(key, EXTERNAL_ID, ana, 5_000).andExpect(status().isCreated());
+
+        transfer(key, EXTERNAL_ID, ana, 9_999)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.title").value("Conflito"));
+
+        assertThat(balance(ana)).isEqualTo(5_000);
+    }
+
+    @Test
+    void missingIdempotencyKeyReturns400() throws Exception {
+        UUID ana = newAccount("Ana");
+
+        mockMvc.perform(post("/transfers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(EXTERNAL_ID, ana, 100)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void tooLongIdempotencyKeyReturns400() throws Exception {
+        UUID ana = newAccount("Ana");
+
+        transfer("k".repeat(81), EXTERNAL_ID, ana, 100).andExpect(status().isBadRequest());
+        assertThat(balance(ana)).isZero();
+    }
+
+    @Test
+    void failedTransferDoesNotConsumeTheKey() throws Exception {
+        UUID ana = newAccount("Ana");
+        UUID bia = newAccount("Bia");
+        String key = newKey();
+
+        // Sem saldo: falha com 422 e o rollback desfaz também a reserva da chave.
+        transfer(key, ana, bia, 1_000).andExpect(status().isUnprocessableEntity());
+
+        // Depois de depositar, a mesma chave e o mesmo corpo executam normalmente.
+        transfer(EXTERNAL_ID, ana, 1_000).andExpect(status().isCreated());
+        transfer(key, ana, bia, 1_000).andExpect(status().isCreated());
+
+        assertThat(balance(ana)).isZero();
+        assertThat(balance(bia)).isEqualTo(1_000);
+    }
+
+    @Test
+    void simultaneousRequestsWithSameKeyApplyOnlyOnce() throws Exception {
+        UUID ana = newAccount("Ana");
+        String key = newKey();
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+
+        List<Future<Integer>> futures = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                return transfer(key, EXTERNAL_ID, ana, 5_000).andReturn().getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> future : futures) {
+            statuses.add(future.get(30, TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+
+        assertThat(statuses).containsOnly(201, 200);
+        assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(1);
+        assertThat(balance(ana)).isEqualTo(5_000);
+        assertThat(entries.countByAccountId(ana)).isEqualTo(1);
+    }
+
+    // ---------- helpers ----------
+
     private UUID newAccount(String owner) {
         return accounts.save(new Account(owner, false)).getId();
     }
@@ -129,12 +238,25 @@ class TransferIntegrationTest {
         return accounts.findById(accountId).orElseThrow().getBalance();
     }
 
-    private ResultActions transfer(UUID from, UUID to, long amount) throws Exception {
-        String body = """
+    private static String newKey() {
+        return UUID.randomUUID().toString();
+    }
+
+    private static String body(UUID from, UUID to, long amount) {
+        return """
                 {"fromAccountId": "%s", "toAccountId": "%s", "amount": %d}
                 """.formatted(from, to, amount);
+    }
+
+    /** Cada chamada usa uma chave nova, como um cliente que faz transferências distintas. */
+    private ResultActions transfer(UUID from, UUID to, long amount) throws Exception {
+        return transfer(newKey(), from, to, amount);
+    }
+
+    private ResultActions transfer(String key, UUID from, UUID to, long amount) throws Exception {
         return mockMvc.perform(post("/transfers")
+                .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body));
+                .content(body(from, to, amount)));
     }
 }
