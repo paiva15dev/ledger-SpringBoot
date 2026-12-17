@@ -1,4 +1,4 @@
-package com.paivadev.ledger;
+package com.paiva15dev.ledger;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
