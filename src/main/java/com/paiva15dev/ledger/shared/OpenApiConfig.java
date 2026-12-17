@@ -59,12 +59,12 @@ public class OpenApiConfig {
             openApi.getComponents().addSchemas("ProblemDetail", problemDetailSchema());
             Schema<?> reference = new Schema<>().$ref("#/components/schemas/ProblemDetail");
 
-            openApi.getPaths().forEach((url, path) -> path.readOperations().forEach(operation ->
+            openApi.getPaths().values().forEach(path -> path.readOperations().forEach(operation ->
                     operation.getResponses().forEach((code, response) -> {
                         if (code.startsWith("4") || code.startsWith("5")) {
                             MediaType problem = new MediaType()
                                     .schema(reference)
-                                    .example(example(code, response.getDescription(), url));
+                                    .example(example(code, response.getDescription()));
                             response.setContent(new Content().addMediaType(PROBLEM_JSON, problem));
                         }
                     })));
@@ -75,13 +75,11 @@ public class OpenApiConfig {
      * Um exemplo próprio para cada status, montado com a descrição do @ApiResponse.
      * Sem isso, todos os erros mostrariam o mesmo exemplo (um 404 aparecendo como 422).
      */
-    private static Map<String, Object> example(String code, String description, String url) {
+    private static Map<String, Object> example(String code, String description) {
         Map<String, Object> example = new LinkedHashMap<>();
-        example.put("type", "about:blank");
         example.put("title", TITLES.getOrDefault(code, "Erro"));
         example.put("status", Integer.parseInt(code));
         example.put("detail", description);
-        example.put("instance", url);
         if (code.equals("400")) {
             example.put("errors", List.of(Map.of("field", "amount", "message", "deve ser maior que 0")));
         }
@@ -94,13 +92,13 @@ public class OpenApiConfig {
                 .addProperty("message", new StringSchema().example("não deve estar em branco"));
 
         // Sem exemplos aqui: cada resposta recebe o seu em example(...).
+        // Só os campos que a API realmente devolve. Pela RFC 9457, "type" ausente
+        // equivale a "about:blank", por isso ele não aparece nas respostas.
         return new ObjectSchema()
                 .description("Erro no formato RFC 9457")
-                .addProperty("type", new StringSchema().description("URI do tipo de erro"))
                 .addProperty("title", new StringSchema().description("Resumo do tipo de erro"))
                 .addProperty("status", new IntegerSchema().description("Código HTTP"))
                 .addProperty("detail", new StringSchema().description("Explicação deste caso"))
-                .addProperty("instance", new StringSchema().description("Caminho da requisição"))
                 .addProperty("errors", new ArraySchema().items(fieldError)
                         .description("Presente só nos erros 400 de validação"));
     }

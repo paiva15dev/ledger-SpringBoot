@@ -84,13 +84,13 @@ Todo erro segue o formato [ProblemDetail (RFC 9457)](https://www.rfc-editor.org/
 
 ```json
 {
-  "type": "about:blank",
-  "title": "Regra de negócio violada",
-  "status": 422,
-  "detail": "Saldo insuficiente na conta 6b1f...",
-  "instance": "/transfers"
+  "title": "Conflito",
+  "status": 409,
+  "detail": "Idempotency-Key já foi usada em uma requisição diferente"
 }
 ```
+
+O campo `type` é omitido: pela RFC, `type` ausente equivale a `about:blank`.
 
 | Status | Quando |
 |---|---|
