@@ -45,6 +45,13 @@ class OpenApiIntegrationTest {
                         .value(problemRef))
                 .andExpect(jsonPath("$.paths['/accounts'].post.responses['400'].content['application/problem+json'].schema['$ref']")
                         .value(problemRef))
+                // Cada status tem o próprio exemplo.
+                .andExpect(jsonPath("$.paths['/accounts/{id}'].get.responses['404'].content['application/problem+json'].example.status")
+                        .value(404))
+                .andExpect(jsonPath("$.paths['/accounts/{id}'].get.responses['404'].content['application/problem+json'].example.title")
+                        .value("Recurso não encontrado"))
+                .andExpect(jsonPath("$.paths['/transfers'].post.responses['400'].content['application/problem+json'].example.errors")
+                        .isArray())
                 // Sucesso continua com o corpo do método, agora como application/json.
                 .andExpect(jsonPath("$.paths['/accounts'].post.responses['201'].content['application/json']").exists());
     }
