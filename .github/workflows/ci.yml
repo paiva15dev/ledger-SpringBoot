@@ -24,6 +24,17 @@ jobs:
           java-version: '21'
           cache: maven
 
+      # O wrapper baixa o Maven na primeira execução, e esse download às vezes falha
+      # por instabilidade de rede. Tentamos até 3 vezes antes de desistir.
+      - name: Baixar o Maven
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw -B -q --version && exit 0
+            echo "Download do Maven falhou (tentativa $attempt), tentando de novo..."
+            sleep $((attempt * 10))
+          done
+          exit 1
+
       # verify = compila + roda todos os testes. O runner já tem Docker,
       # então o Testcontainers sobe um PostgreSQL de verdade aqui também.
       - name: Testes

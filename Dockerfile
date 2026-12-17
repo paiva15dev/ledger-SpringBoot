@@ -9,7 +9,11 @@ WORKDIR /workspace
 # o Docker reaproveita esta camada e não baixa tudo de novo a cada build.
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
-RUN chmod +x mvnw && ./mvnw -B -q dependency:go-offline
+# O wrapper baixa o Maven na primeira execução, e esse download às vezes falha
+# por instabilidade de rede. "--version" só faz o download; tentamos até 3 vezes.
+RUN chmod +x mvnw \
+    && (./mvnw -B -q --version || (sleep 10 && ./mvnw -B -q --version) || (sleep 30 && ./mvnw -B -q --version)) \
+    && ./mvnw -B -q dependency:go-offline
 
 # Agora o código. Os testes rodam no CI (precisam de Docker para o Testcontainers).
 COPY src src
