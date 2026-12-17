@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# O workflow só precisa ler o código.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # Mesma versão declarada no pom.xml, para testar o que o projeto promete.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # verify = compila + roda todos os testes. O runner já tem Docker,
+      # então o Testcontainers sobe um PostgreSQL de verdade aqui também.
+      - name: Testes
+        run: ./mvnw -B verify
+
+      # Garante que a imagem continua buildando (não publica em lugar nenhum).
+      - name: Build da imagem Docker
+        run: docker build -t ledger:ci .
