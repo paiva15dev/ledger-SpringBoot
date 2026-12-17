@@ -32,4 +32,20 @@ class OpenApiIntegrationTest {
                 .andExpect(jsonPath("$.paths['/transfers']").exists())
                 .andExpect(jsonPath("$.paths['/accounts/{accountId}/entries']").exists());
     }
+
+    @Test
+    void errorResponsesAreDocumentedAsProblemDetail() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        String problemRef = "#/components/schemas/ProblemDetail";
+
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.ProblemDetail.properties.status").exists())
+                .andExpect(jsonPath("$.paths['/transfers'].post.responses['422'].content['application/problem+json'].schema['$ref']")
+                        .value(problemRef))
+                .andExpect(jsonPath("$.paths['/accounts'].post.responses['400'].content['application/problem+json'].schema['$ref']")
+                        .value(problemRef))
+                // Sucesso continua com o corpo do método, agora como application/json.
+                .andExpect(jsonPath("$.paths['/accounts'].post.responses['201'].content['application/json']").exists());
+    }
 }

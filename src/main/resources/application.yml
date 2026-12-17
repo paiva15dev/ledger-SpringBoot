@@ -14,6 +14,8 @@ spring:
     open-in-view: false
 
 springdoc:
+  # Respostas de sucesso documentadas como JSON (sem isto o Swagger mostra */*).
+  default-produces-media-type: application/json
   swagger-ui:
     path: /swagger-ui.html
   # Não copiar os erros do @RestControllerAdvice para todos os endpoints:
