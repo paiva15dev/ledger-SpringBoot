@@ -92,7 +92,7 @@ class TransferIntegrationTest {
         transfer(EXTERNAL_ID, ana, 1_000).andExpect(status().isCreated());
 
         transfer(ana, bia, 1_001)
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.status").value(422))
                 .andExpect(jsonPath("$.title").value("Regra de negócio violada"));
 
@@ -117,7 +117,7 @@ class TransferIntegrationTest {
     void sameAccountReturns422() throws Exception {
         UUID ana = newAccount("Ana");
 
-        transfer(ana, ana, 100).andExpect(status().isUnprocessableEntity());
+        transfer(ana, ana, 100).andExpect(status().isUnprocessableContent());
     }
 
     @Test
@@ -189,7 +189,7 @@ class TransferIntegrationTest {
         String key = newKey();
 
         // Sem saldo: falha com 422 e o rollback desfaz também a reserva da chave.
-        transfer(key, ana, bia, 1_000).andExpect(status().isUnprocessableEntity());
+        transfer(key, ana, bia, 1_000).andExpect(status().isUnprocessableContent());
 
         // Depois de depositar, a mesma chave e o mesmo corpo executam normalmente.
         transfer(EXTERNAL_ID, ana, 1_000).andExpect(status().isCreated());

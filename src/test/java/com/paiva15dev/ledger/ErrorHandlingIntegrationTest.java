@@ -122,7 +122,7 @@ class ErrorHandlingIntegrationTest {
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(ana, bia, 100)))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Regra de negócio violada"))
                 .andExpect(jsonPath("$.detail").isNotEmpty());
